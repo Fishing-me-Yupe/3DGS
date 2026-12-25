@@ -1,0 +1,1070 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D Gaussian Splatting Studio (Pure Client-Side)</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --panel: #181b24;
+    --border: #2a2f3d;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-hover: #0284c7;
+    --success: #10b981;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+  }
+  #sidebar {
+    width: 340px;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 16px;
+    gap: 14px;
+    overflow-y: auto;
+  }
+  h1 {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .badge {
+    font-size: 10px;
+    background: rgba(56, 189, 248, 0.15);
+    color: var(--accent);
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.3);
+  }
+  .card {
+    background: rgba(15, 17, 23, 0.6);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .card-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+  }
+  select, input[type="number"], input[type="file"] {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    width: 150px;
+  }
+  input[type="range"] {
+    width: 120px;
+    accent-color: var(--accent);
+  }
+  .btn-group {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  button {
+    background: var(--accent);
+    color: #090d16;
+    border: none;
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-weight: 600;
+    font-size: 12px;
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  button:hover { background: var(--accent-hover); color: #fff; }
+  button.secondary {
+    background: #262b38;
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  button.secondary:hover { background: #323849; }
+  button.danger {
+    background: rgba(239, 68, 68, 0.2);
+    color: #fca5a5;
+    border: 1px solid rgba(239, 68, 68, 0.4);
+  }
+  button.danger:hover { background: var(--danger); color: #fff; }
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .stat-box {
+    background: var(--bg);
+    padding: 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+  }
+  .stat-label { font-size: 10px; color: var(--muted); }
+  .stat-val { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  #main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  #viewport-container {
+    flex: 1;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at center, #161a24 0%, #090b10 100%);
+  }
+  canvas#glCanvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+  }
+  canvas#glCanvas:active { cursor: grabbing; }
+  #overlay-info {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    background: rgba(15, 17, 23, 0.75);
+    backdrop-filter: blur(6px);
+    border: 1px solid var(--border);
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    color: var(--muted);
+    pointer-events: none;
+  }
+  #gt-strip {
+    height: 112px;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 8px 14px;
+    gap: 10px;
+    overflow-x: auto;
+  }
+  .gt-thumb {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    opacity: 0.75;
+    transition: 0.15s;
+    flex-shrink: 0;
+  }
+  .gt-thumb:hover, .gt-thumb.active {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+  .gt-thumb canvas {
+    width: 72px;
+    height: 72px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: #000;
+  }
+  .gt-thumb.active canvas {
+    border-color: var(--accent);
+    box-shadow: 0 0 8px rgba(56, 189, 248, 0.4);
+  }
+  .gt-thumb span { font-size: 10px; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+  <h1>3DGS Engine <span class="badge">Differentiable</span></h1>
+
+  <div class="card">
+    <div class="card-title">1. シーン / 教師データ設定</div>
+    <div class="row">
+      <span>プリセット形状</span>
+      <select id="presetSelect">
+        <option value="torus_knot">3D トーラス結び目 (多色)</option>
+        <option value="rubik">カラーキューブ集合体</option>
+        <option value="helix">二重らせん DNA構造</option>
+        <option value="planet">惑星とリング</option>
+      </select>
+    </div>
+    <div class="row">
+      <span>学習視点カメラ数</span>
+      <select id="camCountSelect">
+        <option value="12">12 視点 (高速)</option>
+        <option value="24" selected>24 視点 (高精度)</option>
+        <option value="36">36 視点 (超高精細)</option>
+      </select>
+    </div>
+    <div class="row">
+      <span>学習解像度</span>
+      <select id="resSelect">
+        <option value="96">96 x 96 px (高速)</option>
+        <option value="128" selected>128 x 128 px (標準)</option>
+        <option value="160">160 x 160 px (精細)</option>
+      </select>
+    </div>
+    <button id="btnResetScene" class="secondary">シーン再生成 & 点群初期化</button>
+  </div>
+
+  <div class="card">
+    <div class="card-title">2. 最適化 & 密度制御 (Densification)</div>
+    <div class="row">
+      <span>初期ガウシアン数</span>
+      <input type="number" id="initCountInput" value="350" min="50" max="2000" step="50">
+    </div>
+    <div class="row">
+      <span>最大ガウシアン上限</span>
+      <input type="number" id="maxCountInput" value="2200" min="200" max="6000" step="200">
+    </div>
+    <div class="row">
+      <span>学習率 (LR)</span>
+      <input type="range" id="lrSlider" min="0.005" max="0.06" step="0.005" value="0.025">
+    </div>
+    <div class="row">
+      <span>表示モード</span>
+      <select id="renderModeSelect">
+        <option value="splat" selected>3D Gaussian Splat (標準)</option>
+        <option value="ellipsoid">楕円体ワイヤー/コア表示</option>
+        <option value="point">中心点群 (SfM Point Cloud)</option>
+      </select>
+    </div>
+    <div class="btn-group">
+      <button id="btnToggleTrain">▶ 学習スタート</button>
+      <button id="btnDensify" class="secondary">手動 Densify</button>
+    </div>
+    <button id="btnExportPly" class="secondary">PLY 形式でエクスポート</button>
+  </div>
+
+  <div class="card">
+    <div class="card-title">3. リアルタイム学習メトリクス</div>
+    <div class="stats-grid">
+      <div class="stat-box">
+        <div class="stat-label">Iteration (反復回数)</div>
+        <div class="stat-val" id="statIter">0</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Active Gaussians</div>
+        <div class="stat-val" id="statCount">0</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">PSNR (画質指標 dB)</div>
+        <div class="stat-val" id="statPsnr">-- dB</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">L1 Loss (誤差)</div>
+        <div class="stat-val" id="statLoss">--</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="main">
+  <div id="viewport-container">
+    <canvas id="glCanvas"></canvas>
+    <div id="overlay-info">
+      左ドラッグ: 回転 / ホイール: ズーム / 右ドラッグ: 平行移動<br>
+      下部サムネイルクリック: 学習カメラ視点へスナップ
+    </div>
+  </div>
+  <div id="gt-strip"></div>
+</div>
+
+<script>
+(() => {
+  const glCanvas = document.getElementById('glCanvas');
+  const ctx = glCanvas.getContext('2d');
+  const gtStrip = document.getElementById('gt-strip');
+
+  let isTraining = false;
+  let iteration = 0;
+  let trainRes = 128;
+  let numCameras = 24;
+  let maxGaussians = 2200;
+  let baseLR = 0.025;
+  let renderMode = 'splat';
+
+  let camera = {
+    yaw: 0.6,
+    pitch: 0.35,
+    dist: 4.2,
+    panX: 0,
+    panY: 0
+  };
+
+  let gtViews = [];
+  let gaussians = [];
+  let activeGtIndex = -1;
+
+  function sigmoid(x) {
+    return 1 / (1 + Math.exp(-Math.max(-15, Math.min(15, x))));
+  }
+
+  function softplus(x) {
+    return Math.log(1 + Math.exp(Math.max(-15, Math.min(15, x))));
+  }
+
+  function buildViewMatrix(yaw, pitch, dist, panX = 0, panY = 0) {
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+
+    const fx = -sy * cp;
+    const fy = -sp;
+    const fz = -cy * cp;
+
+    const rx = cy;
+    const ry = 0;
+    const rz = -sy;
+
+    const ux = ry * fz - rz * fy;
+    const uy = rz * fx - rx * fz;
+    const uz = rx * fy - ry * fx;
+
+    const camX = -fx * dist + rx * panX + ux * panY;
+    const camY = -fy * dist + ry * panX + uy * panY;
+    const camZ = -fz * dist + rz * panX + uz * panY;
+
+    return {
+      rx, ry, rz,
+      ux, uy, uz,
+      fx, fy, fz,
+      camX, camY, camZ
+    };
+  }
+
+  function projectPoint(x, y, z, view, width, height, fovFactor) {
+    const dx = x - view.camX;
+    const dy = y - view.camY;
+    const dz = z - view.camZ;
+
+    const cx = dx * view.rx + dy * view.ry + dz * view.rz;
+    const cy = dx * view.ux + dy * view.uy + dz * view.uz;
+    const cz = dx * view.fx + dy * view.fy + dz * view.fz;
+
+    if (cz <= 0.15) return null;
+
+    const scale = (width * fovFactor) / cz;
+    const sx = width * 0.5 + cx * scale;
+    const sy = height * 0.5 - cy * scale;
+    return { sx, sy, cz, scale };
+  }
+
+  function sampleTargetScene(preset) {
+    const pts = [];
+    if (preset === 'torus_knot') {
+      const steps = 650;
+      for (let i = 0; i < steps; i++) {
+        const t = (i / steps) * Math.PI * 2;
+        const r = 0.85 + 0.35 * Math.cos(3 * t);
+        const x = r * Math.cos(2 * t);
+        const y = r * Math.sin(2 * t);
+        const z = 0.45 * Math.sin(3 * t);
+        for (let k = 0; k < 4; k++) {
+          const a = (k / 4) * Math.PI * 2 + t * 2;
+          const rad = 0.16;
+          pts.push({
+            x: x + Math.cos(a) * rad,
+            y: y + Math.sin(a) * rad,
+            z: z + Math.sin(a * 1.5) * rad,
+            r: 0.5 + 0.5 * Math.sin(t * 2),
+            g: 0.5 + 0.5 * Math.cos(t * 3 + 1),
+            b: 0.5 + 0.5 * Math.sin(t + 2),
+            size: 0.085
+          });
+        }
+      }
+    } else if (preset === 'rubik') {
+      const colors = [
+        [0.95, 0.25, 0.25], [0.2, 0.85, 0.4], [0.2, 0.55, 0.98],
+        [0.98, 0.82, 0.15], [0.95, 0.5, 0.15], [0.92, 0.94, 0.98]
+      ];
+      let idx = 0;
+      for (let ix = -1; ix <= 1; ix++) {
+        for (let iy = -1; iy <= 1; iy++) {
+          for (let iz = -1; iz <= 1; iz++) {
+            const col = colors[(idx++) % colors.length];
+            for (let j = 0; j < 28; j++) {
+              pts.push({
+                x: ix * 0.62 + (Math.random() - 0.5) * 0.44,
+                y: iy * 0.62 + (Math.random() - 0.5) * 0.44,
+                z: iz * 0.62 + (Math.random() - 0.5) * 0.44,
+                r: col[0], g: col[1], b: col[2],
+                size: 0.09
+              });
+            }
+          }
+        }
+      }
+    } else if (preset === 'helix') {
+      for (let i = 0; i < 500; i++) {
+        const t = (i / 500) * Math.PI * 4 - Math.PI * 2;
+        const y = t * 0.24;
+        const x1 = Math.cos(t * 1.5) * 0.75;
+        const z1 = Math.sin(t * 1.5) * 0.75;
+        pts.push({ x: x1, y, z: z1, r: 0.15, g: 0.85, b: 0.95, size: 0.09 });
+        pts.push({ x: -x1, y, z: -z1, r: 0.95, g: 0.3, b: 0.65, size: 0.09 });
+        if (i % 12 === 0) {
+          for (let b = -4; b <= 4; b++) {
+            const f = b / 4;
+            pts.push({
+              x: x1 * f, y, z: z1 * f,
+              r: 0.95, g: 0.85, b: 0.3, size: 0.06
+            });
+          }
+        }
+      }
+    } else if (preset === 'planet') {
+      for (let i = 0; i < 900; i++) {
+        const u = Math.random() * Math.PI * 2;
+        const v = Math.acos(2 * Math.random() - 1);
+        const rad = 0.72;
+        const x = rad * Math.sin(v) * Math.cos(u);
+        const y = rad * Math.cos(v);
+        const z = rad * Math.sin(v) * Math.sin(u);
+        const band = Math.sin(y * 8) * 0.25;
+        pts.push({
+          x, y, z,
+          r: Math.min(1, 0.88 + band),
+          g: Math.min(1, 0.65 + band * 0.7),
+          b: Math.max(0, 0.38 - band),
+          size: 0.085
+        });
+      }
+      for (let i = 0; i < 700; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 1.05 + Math.random() * 0.55;
+        const rx = r * Math.cos(a);
+        const rz = r * Math.sin(a);
+        const tilt = 0.38;
+        const y = rz * Math.sin(tilt);
+        const z = rz * Math.cos(tilt);
+        pts.push({
+          x: rx, y, z,
+          r: 0.65 + (r - 1.05) * 0.5,
+          g: 0.78,
+          b: 0.95,
+          size: 0.06
+        });
+      }
+    }
+    return pts;
+  }
+
+  function renderReferenceView(targetPts, view, res) {
+    const off = document.createElement('canvas');
+    off.width = res;
+    off.height = res;
+    const octx = off.getContext('2d');
+    octx.fillStyle = '#07090e';
+    octx.fillRect(0, 0, res, res);
+
+    const projected = [];
+    for (let i = 0; i < targetPts.length; i++) {
+      const p = targetPts[i];
+      const pr = projectPoint(p.x, p.y, p.z, view, res, res, 1.15);
+      if (pr) {
+        projected.push({ ...pr, p });
+      }
+    }
+    projected.sort((a, b) => b.cz - a.cz);
+
+    for (let i = 0; i < projected.length; i++) {
+      const { sx, sy, scale, p } = projected[i];
+      const radius = Math.max(1.2, p.size * scale);
+      const grad = octx.createRadialGradient(sx, sy, 0, sx, sy, radius);
+      const r255 = Math.round(p.r * 255);
+      const g255 = Math.round(p.g * 255);
+      const b255 = Math.round(p.b * 255);
+      grad.addColorStop(0, `rgba(${r255},${g255},${b255},0.92)`);
+      grad.addColorStop(0.6, `rgba(${r255},${g255},${b255},0.45)`);
+      grad.addColorStop(1, `rgba(${r255},${g255},${b255},0)`);
+      octx.fillStyle = grad;
+      octx.beginPath();
+      octx.arc(sx, sy, radius, 0, Math.PI * 2);
+      octx.fill();
+    }
+
+    const imgData = octx.getImageData(0, 0, res, res).data;
+    const floatRGB = new Float32Array(res * res * 3);
+    for (let i = 0, j = 0; i < imgData.length; i += 4, j += 3) {
+      floatRGB[j] = imgData[i] / 255;
+      floatRGB[j + 1] = imgData[i + 1] / 255;
+      floatRGB[j + 2] = imgData[i + 2] / 255;
+    }
+
+    return { canvas: off, data: floatRGB };
+  }
+
+  function createGaussian(x, y, z, r, g, b, scaleLog = -2.2, opacityLogit = -0.3) {
+    return {
+      x, y, z,
+      sx: scaleLog, sy: scaleLog, sz: scaleLog,
+      rot: (Math.random() - 0.5) * Math.PI,
+      r, g, b,
+      opacity: opacityLogit,
+      gradAccum: 0,
+      gradCount: 0,
+      m: new Float32Array(10),
+      v: new Float32Array(10)
+    };
+  }
+
+  function initScene() {
+    isTraining = false;
+    document.getElementById('btnToggleTrain').textContent = '▶ 学習スタート';
+    iteration = 0;
+    trainRes = parseInt(document.getElementById('resSelect').value, 10);
+    numCameras = parseInt(document.getElementById('camCountSelect').value, 10);
+    maxGaussians = parseInt(document.getElementById('maxCountInput').value, 10);
+    const initCount = parseInt(document.getElementById('initCountInput').value, 10);
+    const preset = document.getElementById('presetSelect').value;
+
+    const targetPts = sampleTargetScene(preset);
+
+    gtViews = [];
+    gtStrip.innerHTML = '';
+    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+
+    for (let i = 0; i < numCameras; i++) {
+      const yNorm = 1 - (i / (numCameras - 1)) * 1.65;
+      const pitch = Math.asin(Math.max(-0.85, Math.min(0.85, yNorm)));
+      const yaw = i * goldenAngle;
+      const view = buildViewMatrix(yaw, pitch, 3.8);
+      const rendered = renderReferenceView(targetPts, view, trainRes);
+
+      gtViews.push({
+        yaw, pitch, dist: 3.8, view,
+        rgb: rendered.data
+      });
+
+      const thumb = document.createElement('div');
+      thumb.className = 'gt-thumb';
+      thumb.appendChild(rendered.canvas);
+      const label = document.createElement('span');
+      label.textContent = `Cam #${i + 1}`;
+      thumb.appendChild(label);
+      thumb.onclick = () => {
+        camera.yaw = yaw;
+        camera.pitch = pitch;
+        camera.dist = 3.8;
+        camera.panX = 0;
+        camera.panY = 0;
+        activeGtIndex = i;
+        document.querySelectorAll('.gt-thumb').forEach((el, idx) => {
+          el.classList.toggle('active', idx === i);
+        });
+      };
+      gtStrip.appendChild(thumb);
+    }
+
+    gaussians = [];
+    for (let i = 0; i < initCount; i++) {
+      const ref = targetPts[Math.floor(Math.random() * targetPts.length)];
+      const jitter = 0.28;
+      gaussians.push(createGaussian(
+        ref.x + (Math.random() - 0.5) * jitter,
+        ref.y + (Math.random() - 0.5) * jitter,
+        ref.z + (Math.random() - 0.5) * jitter,
+        Math.min(1, Math.max(0, ref.r + (Math.random() - 0.5) * 0.25)),
+        Math.min(1, Math.max(0, ref.g + (Math.random() - 0.5) * 0.25)),
+        Math.min(1, Math.max(0, ref.b + (Math.random() - 0.5) * 0.25)),
+        -2.0,
+        -0.2
+      ));
+    }
+
+    updateStats(0, 0);
+  }
+
+  function trainStep() {
+    if (gtViews.length === 0 || gaussians.length === 0) return;
+
+    const camIdx = Math.floor(Math.random() * gtViews.length);
+    const gt = gtViews[camIdx];
+    const W = trainRes;
+    const H = trainRes;
+    const gtRGB = gt.rgb;
+
+    const predRGB = new Float32Array(W * H * 3);
+    for (let i = 0; i < W * H; i++) {
+      predRGB[i * 3] = 0.027;
+      predRGB[i * 3 + 1] = 0.035;
+      predRGB[i * 3 + 2] = 0.055;
+    }
+
+    const projList = [];
+    for (let i = 0; i < gaussians.length; i++) {
+      const g = gaussians[i];
+      const pr = projectPoint(g.x, g.y, g.z, gt.view, W, H, 1.15);
+      if (!pr) continue;
+      const sxWorld = Math.exp(Math.max(-4.5, Math.min(-0.6, g.sx)));
+      const syWorld = Math.exp(Math.max(-4.5, Math.min(-0.6, g.sy)));
+      const rx = Math.max(1.0, sxWorld * pr.scale);
+      const ry = Math.max(1.0, syWorld * pr.scale);
+      const alpha = sigmoid(g.opacity);
+      if (alpha < 0.015) continue;
+      projList.push({
+        idx: i,
+        g,
+        sx: pr.sx,
+        sy: pr.sy,
+        cz: pr.cz,
+        scale: pr.scale,
+        rx,
+        ry,
+        alpha,
+        cosR: Math.cos(g.rot),
+        sinR: Math.sin(g.rot)
+      });
+    }
+
+    projList.sort((a, b) => b.cz - a.cz);
+
+    const splatRecords = new Array(projList.length);
+
+    for (let k = 0; k < projList.length; k++) {
+      const item = projList[k];
+      const { sx, sy, rx, ry, alpha, cosR, sinR, g } = item;
+      const maxR = Math.ceil(Math.max(rx, ry) * 2.5);
+      const x0 = Math.max(0, Math.floor(sx - maxR));
+      const x1 = Math.min(W - 1, Math.ceil(sx + maxR));
+      const y0 = Math.max(0, Math.floor(sy - maxR));
+      const y1 = Math.min(H - 1, Math.ceil(sy + maxR));
+
+      if (x0 > x1 || y0 > y1) continue;
+
+      const invRx2 = 1 / (rx * rx);
+      const invRy2 = 1 / (ry * ry);
+
+      for (let py = y0; py <= y1; py++) {
+        const dy = py - sy;
+        for (let px = x0; px <= x1; px++) {
+          const dx = px - sx;
+          const u = dx * cosR + dy * sinR;
+          const v = -dx * sinR + dy * cosR;
+          const dist2 = u * u * invRx2 + v * v * invRy2;
+          if (dist2 > 6.25) continue;
+
+          const gaussWeight = Math.exp(-0.5 * dist2);
+          const a = alpha * gaussWeight;
+          if (a < 0.004) continue;
+
+          const pIdx = (py * W + px) * 3;
+          const invA = 1 - a;
+          predRGB[pIdx] = predRGB[pIdx] * invA + g.r * a;
+          predRGB[pIdx + 1] = predRGB[pIdx + 1] * invA + g.g * a;
+          predRGB[pIdx + 2] = predRGB[pIdx + 2] * invA + g.b * a;
+        }
+      }
+      splatRecords[k] = { x0, x1, y0, y1, invRx2, invRy2 };
+    }
+
+    let totalL1 = 0;
+    let totalMSE = 0;
+    const gradImg = new Float32Array(W * H * 3);
+    for (let i = 0; i < predRGB.length; i++) {
+      const diff = predRGB[i] - gtRGB[i];
+      totalL1 += Math.abs(diff);
+      totalMSE += diff * diff;
+      gradImg[i] = Math.sign(diff) * 0.7 + diff * 0.6;
+    }
+
+    const lr = baseLR * Math.max(0.25, 1 - iteration / 4000);
+    const beta1 = 0.9, beta2 = 0.999, eps = 1e-8;
+    iteration++;
+    const b1Corr = 1 - Math.pow(beta1, iteration);
+    const b2Corr = 1 - Math.pow(beta2, iteration);
+
+    for (let k = projList.length - 1; k >= 0; k--) {
+      const rec = splatRecords[k];
+      if (!rec) continue;
+      const item = projList[k];
+      const { g, sx, sy, rx, ry, alpha, cosR, sinR, scale, cz } = item;
+      const { x0, x1, y0, y1, invRx2, invRy2 } = rec;
+
+      let gx = 0, gy = 0, gsx = 0, gsy = 0, grot = 0;
+      let gr = 0, gg = 0, gb = 0, gop = 0;
+      let hitPixels = 0;
+
+      for (let py = y0; py <= y1; py++) {
+        const dy = py - sy;
+        for (let px = x0; px <= x1; px++) {
+          const dx = px - sx;
+          const u = dx * cosR + dy * sinR;
+          const v = -dx * sinR + dy * cosR;
+          const dist2 = u * u * invRx2 + v * v * invRy2;
+          if (dist2 > 6.25) continue;
+
+          const gaussWeight = Math.exp(-0.5 * dist2);
+          const a = alpha * gaussWeight;
+          if (a < 0.004) continue;
+
+          const pIdx = (py * W + px) * 3;
+          const dR = gradImg[pIdx];
+          const dG = gradImg[pIdx + 1];
+          const dB = gradImg[pIdx + 2];
+
+          gr += dR * a;
+          gg += dG * a;
+          gb += dB * a;
+
+          const dAlpha = dR * (g.r - predRGB[pIdx]) +
+                         dG * (g.g - predRGB[pIdx + 1]) +
+                         dB * (g.b - predRGB[pIdx + 2]);
+
+          gop += dAlpha * gaussWeight * alpha * (1 - alpha);
+
+          const dDist2 = -0.5 * a * dAlpha;
+          const du = 2 * u * invRx2 * dDist2;
+          const dv = 2 * v * invRy2 * dDist2;
+
+          const ddx = du * cosR - dv * sinR;
+          const ddy = du * sinR + dv * cosR;
+          gx -= ddx;
+          gy -= ddy;
+
+          gsx += -2 * u * u * invRx2 * dDist2;
+          gsy += -2 * v * v * invRy2 * dDist2;
+          grot += (du * (-dx * sinR + dy * cosR) + dv * (-dx * cosR - dy * sinR));
+
+          hitPixels++;
+        }
+      }
+
+      if (hitPixels === 0) continue;
+      const norm = 1 / Math.sqrt(hitPixels);
+
+      const dWorldScale = (cz / (W * 1.15)) * norm * 0.45;
+      const grad3Dx = (gx * gt.view.rx - gy * gt.view.ux) * dWorldScale;
+      const grad3Dy = (gx * gt.view.ry - gy * gt.view.uy) * dWorldScale;
+      const grad3Dz = (gx * gt.view.rz - gy * gt.view.uz) * dWorldScale;
+
+      const grads = [
+        grad3Dx,
+        grad3Dy,
+        grad3Dz,
+        gsx * norm * 0.35,
+        gsy * norm * 0.35,
+        (gsx + gsy) * 0.5 * norm * 0.35,
+        grot * norm * 0.25,
+        gr * norm * 0.8,
+        gg * norm * 0.8,
+        gb * norm * 0.8
+      ];
+
+      g.gradAccum += Math.hypot(grad3Dx, grad3Dy, grad3Dz);
+      g.gradCount++;
+
+      const params = [g.x, g.y, g.z, g.sx, g.sy, g.sz, g.rot, g.r, g.g, g.b];
+      for (let p = 0; p < 10; p++) {
+        const grad = Math.max(-1, Math.min(1, grads[p]));
+        g.m[p] = beta1 * g.m[p] + (1 - beta1) * grad;
+        g.v[p] = beta2 * g.v[p] + (1 - beta2) * grad * grad;
+        const mHat = g.m[p] / b1Corr;
+        const vHat = g.v[p] / b2Corr;
+        params[p] -= lr * mHat / (Math.sqrt(vHat) + eps);
+      }
+
+      g.x = Math.max(-2.5, Math.min(2.5, params[0]));
+      g.y = Math.max(-2.5, Math.min(2.5, params[1]));
+      g.z = Math.max(-2.5, Math.min(2.5, params[2]));
+      g.sx = Math.max(-4.2, Math.min(-0.9, params[3]));
+      g.sy = Math.max(-4.2, Math.min(-0.9, params[4]));
+      g.sz = Math.max(-4.2, Math.min(-0.9, params[5]));
+      g.rot = params[6];
+      g.r = Math.max(0, Math.min(1, params[7]));
+      g.g = Math.max(0, Math.min(1, params[8]));
+      g.b = Math.max(0, Math.min(1, params[9]));
+      g.opacity = Math.max(-4.5, Math.min(4.5, g.opacity - lr * 1.4 * Math.max(-1, Math.min(1, gop * norm))));
+    }
+
+    if (iteration % 45 === 0 && iteration < 2500) {
+      densifyAndPrune();
+    }
+
+    const numElements = W * H * 3;
+    const l1 = totalL1 / numElements;
+    const mse = totalMSE / numElements;
+    const psnr = mse > 1e-8 ? 10 * Math.log10(1.0 / mse) : 50;
+    updateStats(l1, psnr);
+  }
+
+  function densifyAndPrune() {
+    const nextGaussians = [];
+    for (let i = 0; i < gaussians.length; i++) {
+      const g = gaussians[i];
+      const alpha = sigmoid(g.opacity);
+      if (alpha < 0.04) continue;
+
+      const avgGrad = g.gradCount > 0 ? g.gradAccum / g.gradCount : 0;
+      g.gradAccum = 0;
+      g.gradCount = 0;
+
+      const scaleMag = Math.max(Math.exp(g.sx), Math.exp(g.sy));
+
+      if (avgGrad > 0.012 && gaussians.length + nextGaussians.length < maxGaussians) {
+        if (scaleMag > 0.09) {
+          g.sx -= 0.45;
+          g.sy -= 0.45;
+          g.sz -= 0.45;
+          const offset = scaleMag * 0.45;
+          const clone = createGaussian(
+            g.x + (Math.random() - 0.5) * offset,
+            g.y + (Math.random() - 0.5) * offset,
+            g.z + (Math.random() - 0.5) * offset,
+            g.r, g.g, g.b, g.sx, g.opacity
+          );
+          clone.rot = g.rot;
+          nextGaussians.push(g, clone);
+        } else {
+          const clone = createGaussian(
+            g.x + (Math.random() - 0.5) * 0.03,
+            g.y + (Math.random() - 0.5) * 0.03,
+            g.z + (Math.random() - 0.5) * 0.03,
+            g.r, g.g, g.b, g.sx, g.opacity
+          );
+          clone.rot = g.rot;
+          nextGaussians.push(g, clone);
+        }
+      } else {
+        nextGaussians.push(g);
+      }
+    }
+    if (nextGaussians.length > 20) {
+      gaussians = nextGaussians;
+    }
+  }
+
+  function updateStats(l1, psnr) {
+    document.getElementById('statIter').textContent = iteration;
+    document.getElementById('statCount').textContent = gaussians.length;
+    if (iteration > 0) {
+      document.getElementById('statPsnr').textContent = psnr.toFixed(2) + ' dB';
+      document.getElementById('statLoss').textContent = l1.toFixed(4);
+    } else {
+      document.getElementById('statPsnr').textContent = '-- dB';
+      document.getElementById('statLoss').textContent = '--';
+    }
+  }
+
+  function renderMainViewport() {
+    const rect = glCanvas.parentElement.getBoundingClientRect();
+    if (glCanvas.width !== Math.floor(rect.width) || glCanvas.height !== Math.floor(rect.height)) {
+      glCanvas.width = Math.floor(rect.width);
+      glCanvas.height = Math.floor(rect.height);
+    }
+    const W = glCanvas.width;
+    const H = glCanvas.height;
+
+    ctx.fillStyle = '#090b10';
+    ctx.fillRect(0, 0, W, H);
+
+    const view = buildViewMatrix(camera.yaw, camera.pitch, camera.dist, camera.panX, camera.panY);
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+    ctx.lineWidth = 1;
+    for (let g = -2; g <= 2; g += 0.5) {
+      const p1 = projectPoint(g, -1.2, -2, view, W, H, 0.85);
+      const p2 = projectPoint(g, -1.2, 2, view, W, H, 0.85);
+      if (p1 && p2) {
+        ctx.beginPath(); ctx.moveTo(p1.sx, p1.sy); ctx.lineTo(p2.sx, p2.sy); ctx.stroke();
+      }
+      const p3 = projectPoint(-2, -1.2, g, view, W, H, 0.85);
+      const p4 = projectPoint(2, -1.2, g, view, W, H, 0.85);
+      if (p3 && p4) {
+        ctx.beginPath(); ctx.moveTo(p3.sx, p3.sy); ctx.lineTo(p4.sx, p4.sy); ctx.stroke();
+      }
+    }
+
+    const sorted = [];
+    for (let i = 0; i < gaussians.length; i++) {
+      const g = gaussians[i];
+      const pr = projectPoint(g.x, g.y, g.z, view, W, H, 0.85);
+      if (!pr) continue;
+      sorted.push({ g, pr });
+    }
+    sorted.sort((a, b) => b.pr.cz - a.pr.cz);
+
+    for (let i = 0; i < sorted.length; i++) {
+      const { g, pr } = sorted[i];
+      const alpha = sigmoid(g.opacity);
+      if (alpha < 0.02) continue;
+
+      const r255 = Math.round(g.r * 255);
+      const g255 = Math.round(g.g * 255);
+      const b255 = Math.round(g.b * 255);
+
+      const rx = Math.max(1.5, Math.exp(g.sx) * pr.scale * 2.1);
+      const ry = Math.max(1.5, Math.exp(g.sy) * pr.scale * 2.1);
+
+      ctx.save();
+      ctx.translate(pr.sx, pr.sy);
+      ctx.rotate(g.rot);
+
+      if (renderMode === 'point') {
+        ctx.fillStyle = `rgba(${r255},${g255},${b255},${Math.min(1, alpha + 0.3)})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (renderMode === 'ellipsoid') {
+        ctx.strokeStyle = `rgba(${r255},${g255},${b255},${Math.min(1, alpha + 0.25)})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx * 0.7, ry * 0.7, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = `rgba(${r255},${g255},${b255},${alpha * 0.4})`;
+        ctx.fill();
+      } else {
+        ctx.scale(rx, ry);
+        const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        grad.addColorStop(0, `rgba(${r255},${g255},${b255},${alpha})`);
+        grad.addColorStop(0.55, `rgba(${r255},${g255},${b255},${alpha * 0.52})`);
+        grad.addColorStop(1, `rgba(${r255},${g255},${b255},0)`);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, 1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function loop() {
+    if (isTraining) {
+      for (let s = 0; s < 2; s++) {
+        trainStep();
+      }
+    }
+    renderMainViewport();
+    requestAnimationFrame(loop);
+  }
+
+  let isDragging = false;
+  let dragButton = 0;
+  let lastX = 0, lastY = 0;
+
+  glCanvas.addEventListener('mousedown', (e) => {
+    isDragging = true;
+    dragButton = e.button;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    activeGtIndex = -1;
+    document.querySelectorAll('.gt-thumb').forEach(el => el.classList.remove('active'));
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!isDragging) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+
+    if (dragButton === 2 || e.shiftKey) {
+      camera.panX -= dx * 0.005 * (camera.dist / 4);
+      camera.panY += dy * 0.005 * (camera.dist / 4);
+    } else {
+      camera.yaw -= dx * 0.008;
+      camera.pitch = Math.max(-1.45, Math.min(1.45, camera.pitch + dy * 0.008));
+    }
+  });
+
+  window.addEventListener('mouseup', () => { isDragging = false; });
+  glCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  glCanvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    camera.dist = Math.max(1.2, Math.min(12, camera.dist * (1 + e.deltaY * 0.001)));
+  }, { passive: false });
+
+  document.getElementById('btnToggleTrain').addEventListener('click', (e) => {
+    isTraining = !isTraining;
+    e.target.textContent = isTraining ? '⏸ 学習一時停止' : '▶ 学習再開';
+  });
+
+  document.getElementById('btnDensify').addEventListener('click', () => {
+    gaussians.forEach(g => { g.gradAccum = 0.05; g.gradCount = 1; });
+    densifyAndPrune();
+    updateStats(0, 0);
+  });
+
+  document.getElementById('btnResetScene').addEventListener('click', initScene);
+
+  document.getElementById('lrSlider').addEventListener('input', (e) => {
+    baseLR = parseFloat(e.target.value);
+  });
+
+  document.getElementById('renderModeSelect').addEventListener('change', (e) => {
+    renderMode = e.target.value;
+  });
+
+  document.getElementById('btnExportPly').addEventListener('click', () => {
+    let header = [
+      'ply',
+      'format ascii 1.0',
+      `element vertex ${gaussians.length}`,
+      'property float x',
+      'property float y',
+      'property float z',
+      'property float f_dc_0',
+      'property float f_dc_1',
+      'property float f_dc_2',
+      'property float opacity',
+      'property float scale_0',
+      'property float scale_1',
+      'property float scale_2',
+      'property float rot_0',
+      'end_header'
+    ].join('\n') + '\n';
+
+    const SH_C0 = 0.28209479177387814;
+    const lines = gaussians.map(g => {
+      const f0 = (g.r - 0.5) / SH_C0;
+      const f1 = (g.g - 0.5) / SH_C0;
+      const f2 = (g.b - 0.5) / SH_C0;
+      return `${g.x.toFixed(5)} ${g.y.toFixed(5)} ${g.z.toFixed(5)} ${f0.toFixed(5)} ${f1.toFixed(5)} ${f2.toFixed(5)} ${g.opacity.toFixed(5)} ${g.sx.toFixed(5)} ${g.sy.toFixed(5)} ${g.sz.toFixed(5)} ${g.rot.toFixed(5)}`;
+    });
+
+    const blob = new Blob([header + lines.join('\n')], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `3dgs_model_${iteration}iter.ply`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  initScene();
+  loop();
+})();
+</script>
+</body>
+</html>
